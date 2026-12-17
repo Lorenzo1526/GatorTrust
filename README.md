@@ -1,6 +1,6 @@
 # GatorTrust: Harnessing Molecular Neighborhood Variability to Resolve Tissue Architecture from Spatial Multi-Omics
 
-![model](https://github.com/Anony1125/GatorTrust/blob/main/GatorTrust.png)
+![model](https://github.com/Lorenzo1526/GatorTrust/blob/main/GatorTrust.png)
 
 ## Installation
 
