@@ -1,8 +1,6 @@
-# GatorTrust
+# GatorTrust: Harnessing Molecular Neighborhood Variability to Resolve Tissue Architecture from Spatial Multi-Omics
 
-GatorTrust integrates two to five spatial assays measured at the same spots. It learns a joint embedding, a weight for each assay and a sensitivity score for each spot. Spatial domains are identified with the R package **mclust**. The package trains on your own data and includes a synthetic example.
-
-[Data preparation](Data/README.md) · [Model settings](configs/README.md) · [Default configuration](configs/default.yaml) · [Python API](GatorTrust.py)
+![model](https://github.com/Anony1125/GatorTrust/blob/main/GatorTrust.png)
 
 ## Installation
 
