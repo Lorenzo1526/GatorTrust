@@ -1,10 +1,6 @@
-# GatorTrust
+# GatorTrust: Harnessing Molecular Neighborhood Variability to Resolve Tissue Architecture from Spatial Multi-Omics
 
-GatorTrust integrates **two to five spatial assays measured at the same spots**. For each spot it learns a joint embedding, estimates how much weight to give each assay and measures sensitivity to changes in molecular neighbors. You can train on a new tissue section without annotations. If you know the number of domains, you can also cluster the embeddings.
-
-The public name is GatorTrust. The model class is [GatorTrustV2](gatortrust/v2/field.py). This repository contains the model, a synthetic data generator and tests. All training starts from the input data you provide.
-
-[Input format](Data/README.md) · [Training settings](configs/README.md) · [Command-line interface](main.py) · [Python API](GatorTrust.py)
+![model](https://github.com/Anony1125/GatorTrust/blob/main/GatorTrust.png)
 
 ## Quick start
 
