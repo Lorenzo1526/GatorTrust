@@ -98,12 +98,3 @@ Keep a completed run intact. Replay recomputes the original embedding and checks
 python main.py --replay saved_results/example --device cpu \
   --output saved_results/example_replay
 ```
-
-## Tests
-
-```bash
-python -m pip install pytest
-python -m pytest -q
-```
-
-Tests use synthetic data and require R with mclust for end-to-end clustering checks.
