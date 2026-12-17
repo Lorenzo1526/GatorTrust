@@ -1,101 +1,105 @@
-# GatorTrust: Harnessing Molecular Neighborhood Variability to Resolve Tissue Architecture from Spatial Multi-Omics
+# GatorTrust
 
-![model](https://github.com/Anony1125/GatorTrust/blob/main/GatorTrust.png)
+GatorTrust integrates two to five spatial assays measured at the same spots. It learns a joint embedding, a weight for each assay and a sensitivity score for each spot. Spatial domains are identified with the R package **mclust**. The package trains on your own data and includes a synthetic example.
 
-## Quick start
+[Data preparation](Data/README.md) · [Model settings](configs/README.md) · [Default configuration](configs/default.yaml) · [Python API](GatorTrust.py)
 
-Use Python 3.11 or 3.12. Run these commands from the repository root. For CUDA, install a compatible PyTorch build in the virtual environment before installing the other requirements.
+## Installation
+
+Use Python 3.12.16 and PyTorch 2.4.1. Run the commands from the repository root. For GPU training, install the appropriate PyTorch 2.4.1 build for your CUDA runtime in the virtual environment first.
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python main.py --demo 3 --output saved_results/example
 ```
 
-The demo generates 144 spots in a temporary directory and uses [a short training schedule](configs/small.yaml) on CPU. It checks clustering against synthetic labels. Choose 2, 3, 4 or 5 assays with `--demo`. Give each run a new or empty output directory.
+For spatial domains, install R and make `Rscript` available. The tested environment used R 4.3.3 and mclust 6.1.1. To install the R package and check its version, run
 
-## Train on your own data
+```bash
+Rscript --vanilla -e 'install.packages("mclust", repos="https://cloud.r-project.org")'
+Rscript --vanilla -e 'print(packageVersion("mclust"))'
+```
 
-Start with **one processed AnnData file per assay**. Use unique spot IDs in `obs_names`, a numeric feature matrix in `X` and two spatial coordinates in `obsm["spatial"]` in at least one file. The [data guide](Data/README.md) describes how to prepare inputs and how to generate example files locally.
+Use `--rscript /path/to/Rscript` to select another installation. Neural training can use CUDA. Preprocessing and mclust run on CPU.
 
-To learn embeddings without labels, replace the paths below with your own files.
+## Try the model
+
+```bash
+python main.py --demo 2 --output saved_results/example
+```
+
+The demo generates processed synthetic assays for 144 spots and a separate annotation file. It runs the default training schedule on CPU. Choose 2, 3, 4 or 5 assays. For a quick installation check, add `--teacher-epochs 2 --student-epochs 3`. Use a new or empty output directory for every run.
+
+## Train on your own tissue section
+
+Supply one AnnData file per assay with shared spot identifiers. At least one file must contain coordinates in `obsm["spatial"]`. The default input is raw counts in `X`. Use `--counts-layer counts` to select `layers["counts"]` in each file.
 
 ```bash
 python main.py \
   --modality RNA=Data/local/RNA.h5ad \
   --modality ADT=Data/local/ADT.h5ad \
-  --dataset my_section --device auto \
-  --output saved_results/my_section
+  --output saved_results/rna_adt
 ```
 
-Add another `--modality NAME=path.h5ad` for each extra assay. For example, the following command integrates RNA, ADT and ATAC and assigns six spatial domains.
+For RNA and ATAC with a separate annotation file, run
 
 ```bash
 python main.py \
   --modality RNA=Data/local/RNA.h5ad \
-  --modality ADT=Data/local/ADT.h5ad \
   --modality ATAC=Data/local/ATAC.h5ad \
-  --n-domains 6 --readout kmeans --seed 1 \
-  --output saved_results/three_assays
+  --reference Data/local/labels.tsv \
+  --output saved_results/rna_atac
 ```
 
-- The number of files determines the assay count. The first file sets spot order. The order of the arguments determines the weight columns.
-- Use `--device auto`, `cpu` or `cuda:0`. Automatic selection prefers CUDA when available. Some neighbor ranking runs on CPU.
-- Use `--config path/to/settings.yaml` to override [training defaults](configs/README.md). Standard training uses 200 epochs per teacher and 200 student epochs.
-- For clustering, choose `--readout kmeans`, `gmm_diag` or `gmm_tied` and set `--n-domains K`. Set `--readout-seed` to control clustering separately.
-- For optional scoring, add `--reference path/to/labels.tsv`. K must equal the number of distinct nonblank labels. The program validates labels before fitting and uses them only for scoring.
-- Run `python main.py --help` to list the supported options.
+- By default GatorTrust reads `obs["annotation"]`. Use `--annotation-key` for another column or `--reference` for a separate file. The number of distinct nonmissing domains determines K. An explicit K must agree with the annotations.
+- Without annotations, supply `--n-domains K` for clustering or omit it for embeddings and weights only. Clustering requires at least two domains and fewer domains than spots.
+- For two to five preprocessed assays, use `--processed` and one `--modality NAME=FILE.h5ad` per assay. The first file sets the spot order. The argument order sets the modality weight order.
+- Use `--device auto`, `cpu` or `cuda:0`. With `auto` the program selects an available CUDA device or uses CPU. The default seed is 1. Use `--config` for YAML or JSON overrides and `python main.py --help` for all options.
 
 ## Python API
 
-The following example uses the same file format as the command-line interface. Run it in the repository root with a fresh output path.
-
 ```python
-from pathlib import Path
-import numpy as np
 from GatorTrust import fit
-from utils import load_modalities
+from utils import load_section
 
-inputs = load_modalities(
-    ["RNA=Data/local/RNA.h5ad", "ADT=Data/local/ADT.h5ad"],
-    dataset="my_section",
+inputs, annotation, preprocessing = load_section(
+    [
+        "RNA=Data/local/RNA.h5ad",
+        "ADT=Data/local/ADT.h5ad",
+    ]
 )
-out = Path("saved_results/python_example")
-record = fit(inputs, out, {"device": "cpu", "seed": 1})
-embedding = np.load(out / "model/embeddings.npy")
-assert embedding.shape[0] == record["spots"]
+record = fit(
+    inputs, "saved_results/python", reference=annotation, origin={"preprocessing": preprocessing}
+)
+print(record["model_name"], record["K"])
 ```
 
-## Read and replay a run
+## Training and domain identification
+
+1. Each [teacher](gatortrust/model/molecular_teacher.py) uses visible features to weight spatial neighbors and predict masked molecular features. Independent fits and repeated dropout masks capture variation in neighbor selection.
+2. The [evidence estimator](gatortrust/model/evidence.py) records recurrent selections. The [student](gatortrust/model/field.py) learns to reconstruct masked features and adjusts assay weights using the upper tail of neighborhood perturbations. Sensitivity quantifies changes under these perturbations.
+3. After training, [mclust](gatortrust/evaluate/fitted.py) fits the joint embedding with K fixed. The package selects the covariance model at that K. Spot labels are excluded from both training losses and from the clustering input. They supply the domain count and the optional evaluation scores.
+
+## Outputs and replay
 
 | File | Contents |
 |---|---|
-| `spots.tsv` | Spot ID, optional domain, sensitivity score and one weight per assay |
-| `model/embeddings.npy` | One embedding per spot, in the same order as the TSV |
-| `model/fusion_weights.npy`, `model/risk_cvar.npy` | Modality weights and upper-tail sensitivity |
-| `model/paired_evidence.pt` | Candidate edges, selections, eligibility masks and joint counts with prior mass |
-| `model/molecular_contributions.pt` | Change in held-out feature prediction error when one donor's weight is removed |
-| `model/inputs.pt`, `model/teacher_*.ckpt`, `model/model.ckpt` | Processed inputs and trained model states |
-| `model/config.json`, `model/manifest.json`, `model/training.json` | Effective configuration, integrity checks and sampled student losses |
-| `readout.pt`, `metrics.json` | Fitted clustering transform if requested and scores if a reference was supplied |
-| `run.json` | Completion record, seeds, source and input hashes, environment and modality order |
+| `spots.tsv` | Spot ID, optional domain, sensitivity and assay weights |
+| `model/embeddings.npy`, `model/fusion_weights.npy`, `model/risk_cvar.npy` | Joint coordinates, assay weights and sensitivity scores in spot order |
+| `model/inputs.pt`, `model/teacher_*.ckpt`, `model/model.ckpt` | Processed inputs, teacher states and student state |
+| `model/paired_evidence.pt`, `model/molecular_contributions.pt` | Neighborhood evidence and feature prediction contributions |
+| `model/config.json`, `model/manifest.json`, `model/training.json` | Effective settings, integrity checks and sampled student losses |
+| `model/clusterer.rds`, `model/clustering_state.pt`, `model/predicted_labels.txt` | Fitted mclust object, verified state and domain IDs when clustering was requested |
+| `metrics.json` | Scores for spots with valid reference labels, if provided |
+| `run.json` | Status, model name, preprocessing details, seeds, software and hashes |
 
-A complete run has a top-level `run.json` with status `COMPLETE`. Keep the training directory intact. Replay validates saved artifacts and reuses the fitted readout on the original section.
+Keep a completed run intact. Replay recomputes the original embedding and checks it against the saved state before reusing the domain labels. Use the same device and software environment for exact replay. If embeddings differ, replay stops. Load only trusted model files.
 
 ```bash
 python main.py --replay saved_results/example --device cpu \
   --output saved_results/example_replay
 ```
-
-The replay writes a new `spots.tsv` and arrays under `prediction/`. Use the same device and software versions to check exact equality. Give the scorer the reference again if you want metrics. Load only trusted local bundles and checkpoints. These files can contain processed measurements and spot identifiers.
-
-## How the model works
-
-1. Each [molecular teacher](gatortrust/v2/molecular_teacher.py) uses one feature subset to weight nearby donors and predict another subset. A third subset measures donor contributions.
-2. [Neighborhood evidence](gatortrust/v2/evidence.py) records which candidate pairs recur across dropout masks and independently fitted teachers. Joint selections capture agreement between assays.
-3. The [spatial field student](gatortrust/v2/field.py) learns by reconstructing masked features. It adjusts modality weights using the upper tail of representation changes under alternative neighborhood weights. The score measures sensitivity to these perturbations. It has no calibration as a probability of biological error.
-4. The [readout](gatortrust/readout.py) optionally clusters the learned embeddings. Spatial smoothing and coordinate augmentation are recorded separately from the embedding model.
 
 ## Tests
 
@@ -104,4 +108,4 @@ python -m pip install pytest
 python -m pytest -q
 ```
 
-The tests generate synthetic inputs locally and run on CPU. They cover two to five assays, spot alignment, optional labels, training, prediction and checkpoint checks.
+Tests use synthetic data and require R with mclust for end-to-end clustering checks.
